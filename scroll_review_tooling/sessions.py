@@ -43,7 +43,7 @@ FORBIDDEN_DASHBOARD_INPUT_SUFFIXES = {
     ".zarr",
 }
 EXTERNAL_URL_RE = re.compile(r"https?://|file://", re.I)
-WINDOWS_ABSOLUTE_PATH_RE = re.compile(r"^[A-Za-z]:\\")
+WINDOWS_ABSOLUTE_PATH_RE = re.compile(r"^[A-Za-z]:")
 
 
 def _resolve_reference(manifest_path: Path, reference: str) -> Path:
@@ -71,8 +71,10 @@ def _scan_forbidden_fields(value: Any, prefix: str = "") -> list[str]:
     elif isinstance(value, str):
         if EXTERNAL_URL_RE.search(value):
             findings.append(f"{prefix}:external-url")
-        if WINDOWS_ABSOLUTE_PATH_RE.search(value) or value.startswith("/"):
+        if WINDOWS_ABSOLUTE_PATH_RE.search(value) or value.startswith(("/", "\\")) or Path(value).is_absolute():
             findings.append(f"{prefix}:absolute-path")
+        if ".." in re.split(r"[/\\]", value):
+            findings.append(f"{prefix}:path-traversal")
     return findings
 
 
@@ -89,6 +91,8 @@ def validate_session_manifest(manifest_path: Path) -> dict[str, Any]:
     for field in _scan_forbidden_fields(data):
         violations.append(f"forbidden-session-field:{field}")
 
+    allowed_roots = (manifest_path.resolve().parent, Path(__file__).resolve().parents[1], Path.cwd().resolve())
+
     dashboard_inputs = data.get("dashboard_inputs")
     resolved_inputs: list[Path] = []
     if not is_nonempty_string_list(dashboard_inputs):
@@ -97,6 +101,8 @@ def validate_session_manifest(manifest_path: Path) -> dict[str, Any]:
         for reference in dashboard_inputs:
             path = _resolve_reference(manifest_path, str(reference))
             resolved_inputs.append(path)
+            if not any(path.resolve().is_relative_to(root) for root in allowed_roots):
+                violations.append(f"dashboard-input-outside-root:{reference}")
             if path.suffix.lower() != ".json":
                 violations.append(f"dashboard-input-not-json:{reference}")
             if path.suffix.lower() in FORBIDDEN_DASHBOARD_INPUT_SUFFIXES:
@@ -111,6 +117,10 @@ def validate_session_manifest(manifest_path: Path) -> dict[str, Any]:
     elif Path(dashboard_output).suffix.lower() != ".html":
         violations.append("dashboard-output-not-html")
 
+    resolved_output = _resolve_reference(manifest_path, dashboard_output)
+    if not any(resolved_output.resolve().is_relative_to(root) for root in allowed_roots):
+        violations.append("dashboard-output-outside-root")
+
     status_ok = not violations
     return no_claim_payload(
         "local-review-session-valid" if status_ok else "local-review-session-blocked",
@@ -121,7 +131,7 @@ def validate_session_manifest(manifest_path: Path) -> dict[str, Any]:
         manifest_file=str(manifest_path),
         session_name=data.get("session_name"),
         dashboard_inputs=[path.as_posix() for path in resolved_inputs],
-        dashboard_output=_resolve_reference(manifest_path, dashboard_output).as_posix(),
+        dashboard_output=resolved_output.as_posix(),
         violations=violations,
     )
 
@@ -135,7 +145,7 @@ def session_blocker(violation: str) -> str:
         return "private-material"
     if violation.startswith("missing-dashboard-input") or violation.startswith("dashboard-input"):
         return "dashboard-inputs"
-    if violation == "dashboard-output-not-html":
+    if violation in {"dashboard-output-not-html", "dashboard-output-outside-root"}:
         return "dashboard-output"
     return "session"
 
