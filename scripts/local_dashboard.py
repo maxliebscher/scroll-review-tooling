@@ -62,19 +62,27 @@ def main() -> None:
     parser.add_argument("--out-json", default="demo/out/local_dashboard.json")
     parser.add_argument("--release-json", default="demo/out/release_check.json")
     parser.add_argument("--release-md", default="demo/out/release_check.md")
-    parser.add_argument("--dashboard-html", default="demo/out/dashboard.html")
+    parser.add_argument("--dashboard-html", default=None)
     parser.add_argument("--session", default="demo/session_manifest.json")
     args = parser.parse_args()
 
+    def resolve_path(raw: str) -> Path:
+        p = Path(raw)
+        return p if p.is_absolute() else ROOT / p
+
     release_payload = build_release_check_payload()
-    write_outputs(release_payload, args.release_json, args.release_md)
-    session_payload = validate_session_manifest(ROOT / args.session) if args.session else None
-    dashboard_path = ROOT / args.dashboard_html
-    if session_payload and session_payload.get("status_ok"):
+    write_outputs(release_payload, str(resolve_path(args.release_json)), str(resolve_path(args.release_md)))
+    session_payload = validate_session_manifest(resolve_path(args.session)) if args.session else None
+    if args.dashboard_html is not None:
+        dashboard_path = resolve_path(args.dashboard_html)
+    elif session_payload and session_payload.get("status_ok"):
         dashboard_path = session_output_path(session_payload)
+    else:
+        dashboard_path = ROOT / "demo/out/dashboard.html"
+    if session_payload and session_payload.get("status_ok"):
         render_dashboard(session_input_paths(session_payload), dashboard_path, session_name=str(session_payload.get("session_name") or ""))
     result = local_dashboard_payload(release_payload, dashboard_path, session_payload)
-    write_json(ROOT / args.out_json, result)
+    write_json(resolve_path(args.out_json), result)
     print(json.dumps(result, indent=2))
     if not result.get("status_ok"):
         raise SystemExit(1)

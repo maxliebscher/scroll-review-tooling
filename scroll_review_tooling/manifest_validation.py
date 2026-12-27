@@ -181,7 +181,9 @@ def validate_pack(manifest_path: Path, out_json: Path, out_md: Path | None = Non
         violations.append("public-claim-not-allowed")
     if data.get("target_inference_allowed") is True:
         violations.append("target-inference-not-allowed")
-    if "ocr" in str(data).lower() and "no ocr" not in str(data).lower():
+    non_safety = {k: v for k, v in data.items() if k != "claim_safety"}
+    non_safety_text = str(non_safety).lower()
+    if "ocr" in non_safety_text and "no ocr" not in non_safety_text:
         violations.append("ocr-language-risk")
     decision = "review-pack-valid-no-claim" if not violations else "review-pack-invalid"
     payload = no_claim_payload(
@@ -213,6 +215,10 @@ def validate_surface_review(manifest_path: Path, out_json: Path, out_md: Path | 
     if not validate_source_control_split(data.get("source_control_split")):
         violations.append("invalid-source-control-split")
     violations.extend(claim_safety_violations(data.get("claim_safety", "")))
+    if data.get("public_claim_allowed") is True:
+        violations.append("public-claim-not-allowed")
+    if data.get("target_inference_allowed") is True:
+        violations.append("target-inference-not-allowed")
     metrics = data.get("surface_metrics")
     if not isinstance(metrics, dict):
         violations.append("missing-surface-metrics")
@@ -261,6 +267,8 @@ def validate_preflight_manifest(manifest_path: Path, out_json: Path, out_md: Pat
     violations.extend(claim_safety_violations(data.get("claim_safety", "")))
     if data.get("public_claim_allowed") is True:
         violations.append("public-claim-not-allowed")
+    if data.get("target_inference_allowed") is True:
+        violations.append("target-inference-not-allowed")
     if data.get("execute") is True:
         violations.append("execution-not-allowed-in-preflight")
     output_policy = data.get("output_path_policy")
@@ -316,7 +324,7 @@ def validate_handoff_manifest(manifest_path: Path, out_json: Path, out_md: Path 
                 continue
             stage = source.get("readiness_stage")
             blockers = [str(blocker) for blocker in source.get("readiness_blockers") or []]
-            if isinstance(stage, str):
+            if isinstance(stage, str) and source.get("status_ok") is True:
                 source_stages.add(stage)
             source_blockers.update(blockers)
             source_rows.append(
@@ -328,7 +336,7 @@ def validate_handoff_manifest(manifest_path: Path, out_json: Path, out_md: Path 
                     "readiness_blockers": blockers,
                 }
             )
-            if source.get("status_ok") is False:
+            if source.get("status_ok") is not True:
                 violations.append(f"blocked-source-readiness-file:{reference}")
 
     surface_summary = data.get("surface_risk_summary")
@@ -357,7 +365,7 @@ def validate_handoff_manifest(manifest_path: Path, out_json: Path, out_md: Path 
         violations.append("review-insufficient")
 
     handoff_blockers = readiness_blockers(violations, sorted(source_blockers))
-    if not violations:
+    if not violations and not handoff_blockers:
         decision = "review-to-reading-handoff-ready-no-claim"
         status_ok = True
         readiness_stage = "handoff-ready"

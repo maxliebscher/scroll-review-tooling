@@ -87,17 +87,35 @@ def validate_response(path: Path, template: dict[str, Any]) -> dict[str, Any]:
             "protocol_violations": [f"invalid-json:{type(exc).__name__}"],
             "claim_status": "no-claim",
         }
+    if not isinstance(data, dict):
+        return {
+            "response_file": str(path),
+            "status": "invalid-review-response",
+            "reviewer_alias": "",
+            "final_verdict": "",
+            "protocol_violations": ["invalid-json:not-object"],
+            "claim_status": "no-claim",
+        }
     violations: list[str] = []
     if data.get("review_protocol_version") != template.get("review_protocol_version"):
         violations.append("wrong-protocol-version")
     if data.get("reviewed_bundle_id") != template.get("reviewed_bundle_id"):
         violations.append("wrong-bundle-id")
-    acks = data.get("required_acks", {})
+    acks = data.get("required_acks")
+    if not isinstance(acks, dict):
+        acks = {}
     for key in template.get("required_acks", {}):
         if acks.get(key) is not True:
             violations.append(f"missing-ack:{key}")
     expected_ids = {r.get("blind_id") for r in template.get("blind_review_scores", [])}
-    scored_rows = data.get("blind_review_scores", [])
+    raw_scored_rows = data.get("blind_review_scores")
+    if not isinstance(raw_scored_rows, list):
+        violations.append("invalid-blind-review-scores")
+        scored_rows: list[dict[str, Any]] = []
+    else:
+        scored_rows = [r for r in raw_scored_rows if isinstance(r, dict)]
+        if len(scored_rows) != len(raw_scored_rows):
+            violations.append("invalid-blind-review-score-row")
     scored_id_list = [r.get("blind_id") for r in scored_rows]
     scored_ids = set(scored_id_list)
     if scored_ids != expected_ids:
@@ -115,9 +133,11 @@ def validate_response(path: Path, template: dict[str, Any]) -> dict[str, Any]:
             ("textlike_confidence_0_to_5", 0, 5),
         ]:
             value = row.get(key)
-            if not isinstance(value, int) or value < low or value > high:
+            if isinstance(value, bool) or not isinstance(value, int) or value < low or value > high:
                 violations.append(f"invalid-score:{row.get('blind_id')}:{key}")
-    post = data.get("post_reveal_assessment", {})
+    post = data.get("post_reveal_assessment")
+    if not isinstance(post, dict):
+        post = {}
     verdict = post.get("final_verdict", "")
     if verdict not in VALID_FINAL_VERDICTS:
         violations.append("invalid-final-verdict")
