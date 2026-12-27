@@ -81,7 +81,22 @@ def write_json(path: Path, data: Any) -> None:
 
 
 def is_text(path: Path) -> bool:
-    return path.suffix.lower() in {".py", ".md", ".json", ".toml", ".txt", ".yml", ".yaml"}
+    return path.suffix.lower() in {
+        ".py", ".md", ".json", ".toml", ".txt", ".yml", ".yaml",
+        ".cmd", ".sh", ".html", ".csv", ".tsv", ".ini", ".cfg", ".log", ".env",
+    } or path.name.lower().startswith(".env")
+
+
+def has_forbidden_path_part(rel: str) -> bool:
+    lower = rel.lower().replace("\\", "/")
+    segments = lower.split("/")
+    for part in FORBIDDEN_PATH_PARTS:
+        if "/" in part:
+            if lower == part or lower.startswith(part + "/") or f"/{part}/" in lower or lower.endswith(f"/{part}"):
+                return True
+        elif part in segments:
+            return True
+    return False
 
 
 def is_ignored_generated(rel: str) -> bool:
@@ -101,16 +116,16 @@ def audit(root: Path) -> dict[str, Any]:
         findings.append({"severity": "blocker", "path": required, "reason": "missing-required-file"})
     for path in files:
         rel = path.relative_to(root).as_posix()
-        lower = rel.lower()
+        size = path.stat().st_size
         if any(pattern.search(rel) for pattern in FORBIDDEN_FILE_PATTERNS):
             findings.append({"severity": "blocker", "path": rel, "reason": "forbidden-strategic-audit-file"})
-        if any(part in lower for part in FORBIDDEN_PATH_PARTS):
+        if has_forbidden_path_part(rel):
             findings.append({"severity": "blocker", "path": rel, "reason": "forbidden-path"})
         if path.suffix.lower() in FORBIDDEN_SUFFIXES:
             findings.append({"severity": "blocker", "path": rel, "reason": "forbidden-heavy-or-raw-suffix"})
-        if path.stat().st_size > 5 * 1024 * 1024:
+        if size > 5 * 1024 * 1024:
             findings.append({"severity": "blocker", "path": rel, "reason": "file-over-5-mib"})
-        if is_text(path) and path.stat().st_size < 1_000_000 and rel not in TEXT_SCAN_EXEMPT_FILES:
+        if is_text(path) and size <= 5 * 1024 * 1024 and rel not in TEXT_SCAN_EXEMPT_FILES:
             text = path.read_text(encoding="utf-8", errors="replace")
             for pattern in FORBIDDEN_TEXT_PATTERNS:
                 if pattern.search(text):

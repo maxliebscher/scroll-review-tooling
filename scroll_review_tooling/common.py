@@ -38,9 +38,11 @@ def claim_safety_violations(value: Any) -> list[str]:
         "missing-no-ocr": "no ocr",
         "missing-no-transcription": "no transcription",
         "missing-no-reading": "no reading",
-        "missing-no-public-claim": "no public claim",
     }
-    return [violation for violation, phrase in checks.items() if phrase not in text]
+    violations = [violation for violation, phrase in checks.items() if phrase not in text]
+    if "no public claim" not in text and "no public or prize claim" not in text:
+        violations.append("missing-no-public-claim")
+    return violations
 
 
 def no_claim_payload(decision: str, status_ok: bool, **extra: Any) -> dict[str, Any]:

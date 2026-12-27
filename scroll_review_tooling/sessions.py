@@ -46,10 +46,15 @@ EXTERNAL_URL_RE = re.compile(r"https?://|file://", re.I)
 WINDOWS_ABSOLUTE_PATH_RE = re.compile(r"^[A-Za-z]:")
 
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
 def _resolve_reference(manifest_path: Path, reference: str) -> Path:
     path = Path(reference)
-    if path.is_absolute() or (path.parts and path.parts[0] in {"demo", "docs", "scripts", "scroll_review_tooling", "tests"}):
+    if path.is_absolute():
         return path
+    if path.parts and path.parts[0] in {"demo", "docs", "scripts", "scroll_review_tooling", "tests"}:
+        return REPO_ROOT / path
     if path.exists():
         return path
     return manifest_path.parent / path
